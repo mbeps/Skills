@@ -690,3 +690,13 @@ export function ContextUsagePill({
   );
 }
 ```
+
+---
+
+## 6. Launcher-to-Detail Handoff & Async Model Hydration
+
+When a home/launcher page creates a chat and redirects to `/chats/[id]`:
+
+1. **In-Memory `PendingChatLaunch` Store (Not `?msg=` Query Params):** Passing only `?msg=` in the URL drops `attachments` (including `File` objects), `model`, `selectedServerIds`, `selectedTools`, `selectedPromptId`, `selectedAssistantId`, `selectedKnowledgebases`, `selectedSkillIds`, `subagentsEnabled`, `subagentModelId`, `reasoningEffort`, and `approvalMode`. Store the full launch payload in an in-memory Zustand map keyed by `chatId` (excluded from `localStorage` via `partialize`), guard the launcher submit handler with `isLoading` + `try/catch` to prevent duplicate chat creation, and consume/clear the entry once in the detail page's auto-send hook.
+2. **Auto-Send Store Parity:** Auto-send hooks on `/chats/[id]` must honor persisted per-chat overrides (`toolsByChat[chatId]`, `approvalModeByChat[chatId]`) and forward `reasoningEffort` / `approvalMode` rather than falling back to static entity defaults.
+3. **Async `initialModelId` Hydration:** In `useChatModelSelection`, track `hasManualSelectionRef` so late-hydrating user defaults (e.g. `userSettings.defaultChatModelId` arriving after `chatModels` loads) update the default selection without overwriting explicit user picks.
