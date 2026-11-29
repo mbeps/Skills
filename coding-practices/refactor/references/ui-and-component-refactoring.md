@@ -1640,5 +1640,21 @@ Defer expensive token estimation, syntax highlighting, and serialization to moun
   }
 ```
 
+---
+
+## 30. Unifying Launcher and Detail Views via Lazy-Create Mode
+
+**Symptom**: A separate launcher page (`/`) duplicates the detail view's composer, resource hydration, and tool/model wiring, transferring state through an ephemeral `pendingLaunch` store and `router.push('/items/' + id)` on first submit.
+
+### The Problem:
+- Route transitions unmount the launcher and mount the detail page concurrently with background job dispatch, creating a live-only realtime subscription race that can drop early chunks or errors.
+- Drafts clear before navigation finishes, sentinel draft keys (`"__new__"`) leak in `localStorage`, and post-redirect validation failures leave orphan DB rows.
+
+### The Remediation:
+Reuse the detail component directly on `/` in lazy-create mode (`id?: string` + `emptyState?: ReactNode`):
+1. Validate payload invariants and create the DB record on first submit, then sync the URL in-place with `window.history.replaceState` instead of `router.push`.
+2. Key the composer stably across the draft-to-created transition (`key={idProp ?? "draft"}`) and guard `useEffect([id])` stream resets when transitioning from `""` to the newly created ID so in-flight state is preserved.
+3. Exclude sentinel draft keys from `localStorage` `partialize`.
+
 
 
