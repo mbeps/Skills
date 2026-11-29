@@ -120,12 +120,12 @@ Scan and modernize deprecated calls across the codebase.
 - See catalog and rules: [deprecation-modernization.md](references/deprecation-modernization.md).
 
 ### Step 5: Multi-Gate Verification
-Execute full verification sequence:
+Execute full verification sequence **sequentially** (running `vitest` and `next build` in parallel can cause CPU-contention `TestTimeoutError` flakes in jsdom tests):
 ```bash
 # 1. Type Safety (sandboxed)
 yarn tsc --noEmit
 
-# 2. Linting (sandboxed)
+# 2. Linting (sandboxed) - if @biomejs/biome was upgraded, run `biome migrate --write` first to sync biome.json $schema
 yarn lint
 
 # 3. Tests & Coverage (sandboxed) - includes unmocked integration tests
