@@ -54,7 +54,7 @@ session: {
 
 - **`expiresIn`**: Hard expiry from creation time. After this, the session is invalid.
 - **`updateAge`**: If the session's remaining lifetime is less than this value, Better Auth automatically extends it to `expiresIn` from now. This creates a rolling session for active users.
-- **`freshAge`**: Some operations (e.g., sensitive account changes) may require a "fresh" session. A session is fresh if it was created within this window.
+- **`freshAge`**: Some operations (including `auth.api.listSessions` via `freshSessionMiddleware`, and sensitive account changes) require a "fresh" session. A session is fresh if `Date.now() - createdAt < freshAge` (defaults to `86400`s / 24 hours). Note that `updateAge` refreshes `updatedAt` and `expiresAt`, not `createdAt`, so a 7-day rolling session older than 24 hours will throw `APIError` (`403` / `SESSION_NOT_FRESH`) on `auth.api.listSessions`. In Server Components, catch `APIError` from `auth.api.listSessions`: redirect to login on `401` (`UNAUTHORIZED`, e.g. when JWT `cookieCache` outlives a revoked DB session), and fall back to querying active rows (`expiresAt > new Date()`) from the `session` table on `403` (`SESSION_NOT_FRESH`) instead of letting an unhandled exception crash the RSC render.
 
 ### 3.2 Cookie Cache (Performance)
 
