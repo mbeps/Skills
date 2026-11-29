@@ -88,6 +88,9 @@ This skill operates in two distinct modes:
 - Preserve actionable domain validation error diagnostics across API and protocol boundaries.
 - Support backward-compatible protocol revisions (e.g. MCP stateless fallback) and normalize discovery paths and base URLs against double-slash corruption.
 - Declare dependencies at module top-level and normalize query/filter syntax variants into canonical domain enums.
+- Preserve full composer/form state across launcher-to-detail redirects (use an in-memory `pendingLaunch` store keyed by entity ID rather than lossy URL query params, and have auto-send hooks honor persisted per-entity store overrides).
+- Guard async default-prop hydration in selection hooks with a `hasManualSelectionRef` so late-hydrating user defaults apply without overwriting explicit user picks, record `lastInitialIdRef` only when the initial item is present in the loaded list (or cleared) so late-appearing items are still preferred, and bracket `pkill -f` patterns (`pkill -f "[n]ext dev"`) to avoid self-termination.
+- Await async submit/launch callbacks (checking explicit `false` results and catching rejections) before clearing composer input, attachments, or selections, and guard against rapid double-submits with a ref.
 - Do not fabricate information; use documentation and research tools to find accurate details.
 - Centralise code only if the bug was caused by duplicated logic causing inconsistency.
 - Separate concerns by ensuring the fix or plan targets the correct module or function.
@@ -355,6 +358,8 @@ This skill operates in two distinct modes:
 | "Checking permissions against build-time client env vars (`NEXT_PUBLIC_*`) is enough for the UI." | Client environment variables are inlined at build time; missing or stale build-time env vars silently strip user privileges in production. Always implement a dual-tier check: synchronous memory/env first, backed by an authoritative runtime query/RPC to the backend/database. |
 | "Using `isOwner` as the boolean check for action buttons like Delete or Edit is fine since owners can do that." | Conflating resource ownership with operational capability locks out administrators, moderators, and collaborators. Always use capability-driven permissions (`canDelete`, `canUpdate`) derived from RBAC/ABAC functions (`hasPermission(user, resource, action, entity)`). |
 | "Parsing environment strings like `TOKEN_LIST` with `.split(',')` is sufficient." | Environment variables in `.env` files or hosting platforms frequently contain leading/trailing whitespace, surrounding single/double quotes (`"'val'"`), or uppercase hex characters. Always strip enclosing quotes, trim whitespace, and normalize case before matching. |
+| "Deleting `WHERE parent_id = id` before inserting caller-supplied child IDs prevents primary key conflicts." | Deleting only the current parent's rows leaves identical IDs in *other* parents (or duplicates within the same payload) free to crash `pkey` constraints, especially with AI-generated or deterministic UI-library IDs. Reject intra-payload duplicates up front, query colliding IDs where `parent_id != currentId` inside the transaction (skipping empty arrays), and remap only foreign collisions while preserving non-colliding own IDs. |
+| "Checking parent ownership before `ON CONFLICT DO UPDATE` on a child's global primary key is secure." | An `ON CONFLICT DO UPDATE` targeting a global child `id` without verifying `existing.parentId === validatedParentId` inside the transaction lets a colliding ID overwrite another parent/tenant's row and hijack parent foreign keys. Always `SELECT` `parentId` on conflict lookup and return `CONFLICT` on mismatch. |
 
 ---
 
@@ -448,3 +453,6 @@ This skill operates in two distinct modes:
 - Relying exclusively on build-time inlined client environment variables (`NEXT_PUBLIC_*`) for authoritative role or permission UI gating without runtime backend verification.
 - Conflating entity ownership (`isOwner`, `user.id === uploader_id`) with action capability in UI menus and mutation handlers instead of evaluating capability permissions (`canDelete`, `canUpdate`).
 - Parsing delimited environment identifier strings without stripping enclosing quotes and normalizing casing.
+- Initializing client forms, templates, or AI-generated child entities (e.g. graph nodes, edges, items) with hardcoded static IDs without generating unique UUIDs on the client and remapping caller-supplied IDs on server creation, causing duplicate primary key collisions on the second create.
+- Replacing child graphs/lists by deleting `WHERE parent_id = currentId` and inserting raw caller-supplied or deterministic UI-library IDs without rejecting intra-payload duplicates and remapping IDs that collide with other parents (`parent_id != currentId`).
+- Running `ON CONFLICT DO UPDATE` on a child table's global primary key after checking only parent ownership, without verifying inside the transaction that any existing row with that `id` belongs to the target `parentId` (allowing cross-parent/cross-tenant overwrites).
