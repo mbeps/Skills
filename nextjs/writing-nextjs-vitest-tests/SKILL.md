@@ -83,6 +83,9 @@ Unit and integration tests for Next.js run under Vitest with jsdom and Testing L
 | "next/navigation mock only needs useRouter" | Action catch blocks call `unstable_rethrow(err)`; omitting it throws `TypeError: unstable_rethrow is not a function` |
 | "TypeScript will catch broken server action mocks in tests" | `tsconfig.json` excludes `__tests__` so `next build` passes; test mock signature mismatches must be caught by search (`vi.mock("@/actions/`) and runtime execution |
 | "Inngest step.run returning `{ ok: false }` will trigger a retry" | A returned Result counts as step completion; Inngest will NOT retry. Throw to trigger retries; return Result for permanent/terminal failures |
+| "Static `import { env } from '@/config/env'` can be tested with `vi.stubEnv`" | Static imports evaluate `env` before `vi.stubEnv` runs. Call `vi.resetModules()` + `vi.stubEnv(...)` (and `vi.stubGlobal("window", {})` for client branches) + dynamic `await import(...)`, then unstub in `afterEach` |
+| "Regex `from ['\"]@/lib/auth/auth` accurately flags server imports in `'use client'` files" | Prefix regexes false-positive on `auth-client` and `import type`. Require exact module boundaries and exclude `import type` statements |
+| "`vitest run --config vitest.integration.config.ts` connects to the local DB automatically" | Without `dotenv -e .env --`, setup-file fallback `DATABASE_URL` wins and fails with `database "test" does not exist` |
 
 ## Red Flags
 
@@ -110,3 +113,5 @@ Unit and integration tests for Next.js run under Vitest with jsdom and Testing L
 - Mocking a Server Action with a bare value or rejected Promise instead of `{ ok: true, value }` or `{ ok: false, error }`
 - Omitting `unstable_rethrow` in `vi.mock("next/navigation")` when the unit touches actions
 - Assuming an Inngest step returning a Result `{ ok: false }` triggers retry attempts
+- Running all server and client tests in a single `jsdom` environment, masking browser-global leaks in server modules
+- Leaving `coverage.all: false`, which hides unimported runtime files from coverage gates

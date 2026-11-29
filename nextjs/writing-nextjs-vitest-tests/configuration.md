@@ -2,11 +2,12 @@
 
 ## package.json scripts
 
-| Script          | Command                 | Use                                 |
-| --------------- | ----------------------- | ----------------------------------- |
-| `test`          | `vitest run`            | CI — run once, exit code on failure |
-| `test:watch`    | `vitest`                | Watch mode during development       |
-| `test:coverage` | `vitest run --coverage` | Coverage report + threshold gate    |
+| Script             | Command                                                            | Use                                     |
+| ------------------ | ------------------------------------------------------------------ | --------------------------------------- |
+| `test`             | `vitest run`                                                       | CI — run once, exit code on failure     |
+| `test:watch`       | `vitest`                                                           | Watch mode during development           |
+| `test:coverage`    | `vitest run --coverage`                                            | Coverage report + threshold gate        |
+| `test:integration` | `dotenv -e .env -- vitest run --config vitest.integration.config.ts` | Real-DB integration tests (loads `.env`) |
 
 Dev dependencies (TS projects): `vitest @vitejs/plugin-react jsdom @testing-library/react @testing-library/jest-dom @testing-library/user-event vite-tsconfig-paths @vitest/coverage-v8`.
 
@@ -232,8 +233,13 @@ When restructuring route files (e.g., removing route groups like `(routes)`, mov
 ```
 Even if all tests and code are correct, stale cached validators fail TypeScript checks. **Action**: run `rm -rf .next` before running `tsc --noEmit` or `next build` after any route directory structure changes.
 
-## Vitest 5 (upcoming — note only)
+## Vitest 5 (`test.projects` & `coverage.all`)
 
 - `vi.mock` calls must sit at file top level, not inside `describe` (opt-in in v4, enforced in v5).
 - `clearMocks` defaults to `true` (revert with `test: { clearMocks: false }`).
-- `test.workspace` renamed to `test.projects`.
+- `test.workspace` was renamed to `test.projects`.
+- **Split `node` and `jsdom` projects**: Run server tests (`actions`, `app/api`, `lib`, `schemas`, `proxy`) in `environment: "node"` with a Node-only setup file (`vitest.setup.node.ts` — env defaults and server spies, zero `window`/`document`/`jest-dom`) and UI tests (`components`, `hooks`, `app/**/*.test.tsx`) in `environment: "jsdom"` (`vitest.setup.ts` importing the Node setup + DOM polyfills). This catches accidental browser-global leaks in server code.
+- **Avoid duplicate plugins in inline `projects`**: Inline projects inherit root `plugins` and `resolve.alias` when `extends: true` is set; do not re-declare `plugins` inside each project entry or Vitest 5 warns on duplicate plugin registration.
+- **Per-file DOM override under `node` project**: Any `.test.ts` file matched by the `node` project that legitimately uses `window`, `localStorage`, or DOM elements must declare `// @vitest-environment jsdom` as line 1.
+- **`coverage.all: true` + explicit `coverage.include`**: Set `coverage.all: true` with explicit runtime `coverage.include` globs so unreferenced modules are never hidden from coverage gates.
+- **Separate `vitest.integration.config.ts`**: Keep real-DB integration tests (`environment: "node"`) in a separate config invoked via `dotenv -e .env -- vitest run --config vitest.integration.config.ts` so unit suites stay offline-safe while integration tests receive real `.env` credentials instead of setup-file fallback URLs.
