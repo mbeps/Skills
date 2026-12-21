@@ -425,3 +425,41 @@ chainable.from.mockImplementation(function (table) {
 
 ### SDK Rename Trap (Vitest Module-Mock Lockstep)
 A `vi.mock("ai", ...)` factory missing a name the source imports fails at RUNTIME with `[vitest] No "isStepCount" export is defined on the "ai"` thrown from the mocked module access. After any SDK rename, grep tests for the old export name.
+
+## 11. Better Auth config, catch-all route, and callback-option client mocks
+
+### Server auth config capture
+Mock `betterAuth` to return its config object, `createAuthMiddleware` as an identity function, and plugins as string tokens. Call `vi.resetModules()` in `beforeEach` and dynamically `await import(...)` the auth module to test conditional OAuth provider registration, email callbacks, and `hooks.after`. Collect promises passed to `context.runInBackground` and `await Promise.all(pending)` before asserting async failure logs:
+```typescript
+const mocks = vi.hoisted(() => ({
+  betterAuth: vi.fn((config) => config),
+  welcome: vi.fn().mockResolvedValue(undefined),
+  error: vi.fn(),
+}));
+vi.mock("better-auth", () => ({ betterAuth: mocks.betterAuth }));
+vi.mock("better-auth/api", () => ({ createAuthMiddleware: (fn: unknown) => fn }));
+vi.mock("better-auth/next-js", () => ({ nextCookies: () => "cookies" }));
+
+await import("@/lib/auth/auth");
+const config = mocks.betterAuth.mock.calls[0][0];
+const pending: Promise<unknown>[] = [];
+await config.hooks.after({
+  path: "/sign-up/email",
+  context: { newSession: null, runInBackground: (p: Promise<unknown>) => pending.push(p) },
+  body: { name: "Bob", email: "b@example.test" },
+});
+await Promise.all(pending);
+```
+
+### Auth catch-all route (`app/api/auth/[...all]/route.ts`)
+Mock `toNextJsHandler: vi.fn(() => ({ GET: get, POST: post }))`, call `vi.resetModules()`, dynamically import the route, and assert `toNextJsHandler` received `auth` and the exported `GET`/`POST` match by identity.
+
+### Callback-option client methods (`onSuccess` / `onError`)
+Methods like `authClient.passkey.addPasskey(data, { onSuccess, onError })` report outcomes through option callbacks rather than return values. Drive both branches via `mockImplementationOnce`:
+```typescript
+mocks.add.mockImplementationOnce(async (_data, options) => options.onSuccess());
+mocks.add.mockImplementationOnce(async (_data, options) => {
+  options.onError({ error: { message: "Device unavailable" } });
+  options.onError({ error: { message: "" } }); // covers fallback message
+});
+```

@@ -319,6 +319,64 @@ await waitFor(() => {
 });
 ```
 
+### Cookie-persisted UI state cleanup
+Components that persist state in `document.cookie` (e.g. collapsible sidebars) leak state across tests unless expired in `afterEach`:
+```typescript
+afterEach(() => {
+  document.cookie = `${COOKIE_NAME}=; path=/; max-age=0`;
+});
+```
+
+### Recharts wrapper mocking
+Mock `ResponsiveContainer` to forward `initialDimension` as a data attribute so tests can assert default vs explicit dimensions and scoped CSS variables (`[data-chart=...]`, `.dark [data-chart=...]`) without layout measurement in jsdom:
+```typescript
+vi.mock("recharts", () => ({
+  Legend: () => null,
+  Tooltip: () => null,
+  ResponsiveContainer: ({ children, initialDimension }: { children: ReactNode; initialDimension: { width: number } }) => (
+    <div data-width={initialDimension.width}>{children}</div>
+  ),
+}));
+```
+
+## Next.js App Router Special Files
+
+### RootLayout (`app/layout.tsx`)
+Render `<html>`/`<body>` into `document` rather than jsdom's default wrapper `<div>` to avoid invalid DOM nesting warnings, and always unmount in `finally` so `documentElement` attributes and `body` classes do not leak:
+```typescript
+vi.mock("@/app/globals.css", () => ({}));
+vi.mock("next/font/google", () => ({
+  Geist: vi.fn(() => ({ variable: "geist-sans" })),
+}));
+vi.mock("nuqs/adapters/next/app", () => ({
+  NuqsAdapter: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+const view = render(<RootLayout><main>Route content</main></RootLayout>, { container: document });
+try {
+  expect(document.documentElement).toHaveAttribute("lang", "en");
+  expect(document.body).toHaveClass("geist-sans");
+} finally {
+  view.unmount();
+}
+```
+
+### Route Error Boundaries (`error.tsx`)
+Parameterize sibling boundaries with `it.each`, assert the heading, recovery link `href`, `reset` click callback, `digest` display (`Object.assign(new Error("..."), { digest: "ref-123" })`), and the fallback message when `error.message` is empty (`new Error("")`).
+
+### Loading & Suspense Fallbacks (`loading.tsx`)
+Parameterize skeleton pages with `it.each`. To trigger a React `<Suspense>` fallback deterministically in jsdom, render a child that throws a never-resolving promise:
+```typescript
+const pending = new Promise<never>(() => {});
+function PendingContent(): never {
+  throw pending;
+}
+render(<LoadingSuspense><PendingContent /></LoadingSuspense>);
+```
+
+### Index Redirect Pages
+Mock `next/navigation` with `{ redirect: vi.fn(), unstable_rethrow: vi.fn() }`, call `Page()` directly, and assert `expect(redirect).toHaveBeenLastCalledWith(destination)`.
+
 ## Red Flags
 
 - Using `container.querySelector` instead of `screen.getBy*` — breaks multi-root queries

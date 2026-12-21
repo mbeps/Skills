@@ -86,6 +86,10 @@ Unit and integration tests for Next.js run under Vitest with jsdom and Testing L
 | "Static `import { env } from '@/config/env'` can be tested with `vi.stubEnv`" | Static imports evaluate `env` before `vi.stubEnv` runs. Call `vi.resetModules()` + `vi.stubEnv(...)` (and `vi.stubGlobal("window", {})` for client branches) + dynamic `await import(...)`, then unstub in `afterEach` |
 | "Regex `from ['\"]@/lib/auth/auth` accurately flags server imports in `'use client'` files" | Prefix regexes false-positive on `auth-client` and `import type`. Require exact module boundaries and exclude `import type` statements |
 | "`vitest run --config vitest.integration.config.ts` connects to the local DB automatically" | Without `dotenv -e .env --`, setup-file fallback `DATABASE_URL` wins and fails with `database "test" does not exist` |
+| "Rendering `RootLayout` in default jsdom container is fine" | Mounting `<html>` inside `<div>` triggers invalid DOM nesting warnings — pass `{ container: document }` and call `view.unmount()` in `finally` |
+| "Testing a `<Suspense>` fallback requires flaky timers" | Render a child component that throws a never-resolving `new Promise<never>(() => {})` to hold the fallback deterministically |
+| "`vi.resetModules()` alone resets a `globalThis`-cached `pg.Pool`" | Module caches survive on `globalThis`; save and delete the global slot in `beforeEach` and restore it in `afterEach` |
+| "Awaiting a Better Auth hook covers `context.runInBackground` errors" | Collect promises passed to `runInBackground` and `await Promise.all(pending)` before asserting async logger calls |
 
 ## Red Flags
 

@@ -399,6 +399,64 @@ describe("Server Actions Architecture", () => {
 });
 ```
 
+## Drizzle pool singleton & schema metadata
+
+### Global `pg.Pool` singleton lifecycle
+When a DB module caches its pool on `globalThis`, save and delete that key in `beforeEach`, restore it in `afterEach`, and pair `vi.resetModules()` with dynamic `await import(...)` to verify dev reuse vs separate prod pools without connecting to Postgres. Capture the `.on("error", listener)` callback to cover both `Error` and non-`Error` events:
+```typescript
+const globalDb = globalThis as typeof globalThis & { __appPgPool?: unknown };
+let originalPool: unknown;
+
+beforeEach(() => {
+  originalPool = globalDb.__appPgPool;
+  delete globalDb.__appPgPool;
+  vi.resetModules();
+  vi.clearAllMocks();
+});
+afterEach(() => {
+  if (originalPool === undefined) delete globalDb.__appPgPool;
+  else globalDb.__appPgPool = originalPool;
+});
+
+// Assert listener covers both Error and non-Error
+const listener = mocks.on.mock.calls.find(([event]) => event === "error")?.[1];
+listener(new Error("connection lost"));
+listener("unexpected value");
+```
+
+### Zero-DB Drizzle schema metadata tests
+Load all schema files with Vite's `import.meta.glob` and inspect them via `drizzle-orm`'s `is(value, PgTable)` and `getTableConfig(table)` to exercise table names, foreign-key `reference()` column-length parity, and runtime `defaultFn()` / `onUpdateFn()` callbacks:
+```typescript
+const modules = import.meta.glob("../../drizzle/schemas/*-schema.ts", { eager: true });
+const tables = Object.values(modules).flatMap((mod) =>
+  Object.values(mod as Record<string, unknown>).filter((v) => is(v, PgTable)),
+);
+for (const table of tables) {
+  const config = getTableConfig(table as PgTable);
+  for (const fk of config.foreignKeys) {
+    const ref = fk.reference();
+    expect(ref.columns).toHaveLength(ref.foreignColumns.length);
+  }
+  for (const col of config.columns) {
+    if (col.defaultFn) expect(col.defaultFn()).toBeTruthy();
+    if (col.onUpdateFn) expect(col.onUpdateFn()).toBeInstanceOf(Date);
+  }
+}
+```
+
+### Rolled-back Postgres integration tests
+Verify real FK cascades and constraints without manual cleanup by throwing a sentinel error at the end of `db.transaction(...)`:
+```typescript
+class RollbackSignal extends Error {}
+
+await expect(
+  db.transaction(async (tx) => {
+    // insert parent + child, delete parent, assert cascade
+    throw new RollbackSignal("rollback");
+  }),
+).rejects.toThrow(RollbackSignal);
+```
+
 ## Coverage guidance
 
 - Keep `app/**` and `components/**` excluded; the 80% thresholds live on logic layers (actions, lib, schemas).
