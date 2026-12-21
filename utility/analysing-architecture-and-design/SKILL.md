@@ -81,6 +81,9 @@ Audit interconnections where subsystems interface with different operational gua
 - **Divergent Pipelines:** Distinct processing pipelines for live transient streams versus rehydrated database records.
 - **Environment Transport Split:** Divergent client protocols (GraphQL vs REST) between dev and prod masking production outages.
 - **Unverified Async Queue Mutations:** Exposing background job cancellation or inspection without verifying trigger event payload ownership.
+- **Client-Bundle Server-SDK Pull-Through:** Placing shared constants/defaults inside ORM schema or server-only modules, pulling server SDKs into browser bundles or creating circular imports.
+- **Epoch-Less Async Hydration:** Committing async store/cache responses without a monotonic generation/epoch check, allowing stale in-flight fetches to repopulate cleared state after logout or account switch.
+- **Unguarded Schema Tightening:** Applying `CHECK`/`UNIQUE`/`NOT NULL` migrations before deploying write guards that stop emitting malformed values or duplicate tuples.
 
 ### Phase 5: Synthesis & Diagnostic Reporting
 Deliver the audit using the [Architecture Diagnostic Report Template](references/architecture-report-template.md):
