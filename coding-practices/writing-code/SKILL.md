@@ -160,6 +160,9 @@ File to edit: UserService.ts
 - **Decouple state and communication when justified**: Use explicit State Machines for complex lifecycles and Event Buses for 1-to-many asynchronous side effects. For 1-to-1 calls or binary states, keep it direct.
 - **Make error messages and codes useful**: Provide both human-readable messages and machine-readable error codes to simplify debugging and system handling.
 - **Do not over-abstract (3–4 layer limit)**: While abstraction can be good for managing real variation and isolating boundaries, never introduce over-abstraction as it creates indirection mazes and makes the codebase excessively complex. Around 3–4 layers of abstraction (e.g. Route/Handler → Service/UseCase → Repository/Gateway → Client) should be the absolute limit. Keep implementations direct and concrete until abstraction is proven necessary.
+- **Client-safe leaf modules**: Never co-locate shared constants or default types inside ORM schema or server-SDK modules; extract zero-dependency config leaves to prevent browser bundle leaks and circular imports.
+- **Schema partial-update safety**: When deriving partial update schemas from create schemas containing `.default(...)`, omit defaulted fields before calling `.partial()` and re-add them as `.optional()` so absent keys never silently overwrite stored values.
+- **Reasoning- and approval-safe timeouts**: For LLM and agentic workflows, configure `firstChunkMs` / `stepMs` timeouts rather than hard `totalMs` / `toolMs` caps that abort slow reasoning models or human-in-the-loop approval waits.
 
 ---
 
@@ -184,6 +187,8 @@ Apply architectural patterns, design patterns, and SOLID principles selectively.
 - **Validate & Sanitise at Public Boundaries**: Enforce strict schema validation and sanitisation on all untrusted external input (HTTP parameters, request bodies, webhooks, file uploads, IPC messages) before processing.
 - **Atomic Validate-and-Write Transactions**: Validate relational/graph invariants and target existence inside the same transaction as the write, holding row or advisory locks coordinated with concurrent mutations and deletions.
 - **Identity-Preserving Allow-Lists & Exact-ID-First Lookups**: Preserve provider/namespace identity when filtering or merging capabilities (avoid bare-name matching or flat spreads across sources), strip inherited privileges before applying narrower child overlays, and scan for exact ID matches before falling back to mutable names.
+- **Strict SSRF, Archive & Request Body Bounds**: Validate SSRF guards on hop 0 and every redirect (honoring `redirect: "error"` / `"manual"`, blocking HTTPS downgrades, stripping cross-origin credentials, normalizing IPv6 `%zone`/mapped ranges and trailing-dot `localhost.`), validate archive EOCD/decompression bounds even when magic bytes are prefixed/offset, and enforce streaming byte caps before parsing request JSON.
+- **Scoped Rollbacks & Generational Async Commits**: Scope client optimistic error rollbacks to the mutated entity ID (never restore whole-collection snapshots) and guard async hydration/cache writes with a monotonic epoch/generation counter checked before commit so stale responses never overwrite logouts or newer reloads.
 - **Restrict Unsafe Dependency Additions**: Do not introduce third-party libraries when standard library or existing project utilities suffice. Vet all required new dependencies for maintenance, licensing, and security vulnerabilities before adding.
 
 ---
@@ -234,6 +239,9 @@ Apply architectural patterns, design patterns, and SOLID principles selectively.
 | **Reinventing Utilities** | Redundant code, fragmented bug fixes | Check existing helpers first; reuse before creating new. |
 | **Mixed Logic & Side Effects** | Hard to test, fragile state transitions | Separate pure decision logic from I/O and database operations. |
 | **Leaky External Boundaries** | Upstream API changes break core domain | Map external payloads into internal domain models at the boundary. |
+| **Defaults Inside `.partial()` Schemas** | Empty partial updates silently overwrite stored fields | Omit defaulted fields before `.partial()` and re-add as `.optional()`. |
+| **Shared Constants in ORM/Server Modules** | Server SDKs leak into client bundles; circular imports | Extract zero-dependency client-safe leaf config modules. |
+| **Whole-Collection Optimistic Rollback** | Failed mutation wipes concurrent edits to sibling items | Roll back only the targeted entity ID; guard async commits with an epoch counter. |
 | **Unfocused PRs / Edits** | Review fatigue, difficult rollbacks | Restrict changes to a single, coherent objective. |
 
 ---
