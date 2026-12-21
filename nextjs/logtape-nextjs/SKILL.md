@@ -163,6 +163,8 @@ digraph logging_decision {
 - 🚩 **Proprietary env variables**: Adding `DEBUG_ACTIONS=true` instead of using standard `LOG_LEVEL`. (Fix: Use `LOG_LEVEL=debug`).
 - 🚩 **Unaligned columns**: Variable-width log levels shifting column positions. (Fix: Pad levels to 7 characters and categories to 24 characters).
 - 🚩 **Turbopack export mismatch**: Mixing named export with default import. (Fix: Standardize on `export default <action>` across all server actions).
+- 🚩 **Raw `Error` passed as 2nd argument (`log.error(msg, err)`)**: LogTape's `Logger` methods expect `(message, properties?: Record<string, unknown>)`, not `(msg, err)`. (Fix: Always pass structured properties, e.g. `log.error("Operation failed", { error: err })`).
+- 🚩 **Vitest `vi.mock` omitting `getLogger` or spying after top-level binding**: Modules that call `const log = getLogger(["app", "<domain>"])` at module top level will throw `getLogger is not a function` if mocked with only a legacy `{ logger }` object, and `vi.spyOn(mod, "getLogger")` after import misses the top-level call. (Fix: Return `getLogger: () => mockLog` in `vi.mock`, or spy directly on the singleton category logger via `vi.spyOn(getLogger(["app", "<domain>"]), "error")`).
 
 ---
 
