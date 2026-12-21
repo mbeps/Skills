@@ -189,3 +189,47 @@ Implement **Fail-Closed Async Ownership Verification**:
 - Intercept all queue mutations with an ownership check against the triggering event payload (`isMismatchedUser`).
 - If user attribution is missing, unparseable, or mismatched, immediately fail closed (`Unauthorized`) before dispatching mutations to the queue engine.
 
+---
+
+## 13. Client-Bundle Server-SDK Pull-Through
+
+### Architectural Flaw
+Shared domain constants, enums, or default configuration objects are co-located inside ORM schema files, database helpers, or background-job modules that import server-only SDKs. Client components importing those constants drag server drivers into browser bundles; relocating them into validation schemas that reference config modules often introduces circular imports.
+
+### Failure & Performance Impact
+- Browser bundles bloat or fail to build due to transitive Node.js / database driver imports.
+- Barrel re-export shims mask the dependency edge and complicate dead-code elimination.
+
+### Remediation
+Isolate shared constants and pure types in zero-dependency leaf config modules (no ORM, SDK, or validation-schema imports) and update client and server importers to reference those leaves directly without re-export shims.
+
+---
+
+## 14. Epoch-Less Async Hydration & Stale Cache Resurrection
+
+### Architectural Flaw
+Client stores, caches, and detail-page refresh hooks commit async fetch results unconditionally upon resolution, without checking whether a logout, account switch, invalidation, or newer refresh occurred while the request was in flight.
+
+### Failure & Performance Impact
+- Responses started before logout or invalidation resurrect cleared tenant data in memory after a reset.
+- Overlapping route/entity switches allow slower stale responses to overwrite the currently active entity.
+
+### Remediation
+- Track a monotonic `hydrationEpoch` / generation counter on the store or cache and increment it on logout, account switch, and invalidation.
+- Capture the expected epoch before starting an async fetch and discard the payload if the current epoch no longer matches when it resolves.
+
+---
+
+## 15. Unguarded Schema-Tightening Migrations
+
+### Architectural Flaw
+`CHECK`, `UNIQUE`, or `NOT NULL` database constraints are added in a migration before deployed application code stops producing malformed values, self-loops, or duplicate edge/composite tuples—or without a read-only pre-flight check against existing rows.
+
+### Failure & Performance Impact
+- Migrations fail mid-rollout on legacy rows, or live requests trigger raw database constraint errors (`23505`/`23514`) immediately after deploy.
+
+### Remediation
+Enforce a strict two-step rollout:
+1. Deploy pre-migration application write guards (deduplication, canonical formatting, validation) and run read-only pre-flight queries confirming zero violating rows.
+2. Bundle data canonicalization, index drops/additions, and constraints into a single atomic migration.
+
