@@ -56,6 +56,16 @@ flowchart TD
 
 ---
 
+## Wave-Ordering & Safety Checklist
+
+For multi-module refactors spanning schemas, shared helpers, and UI:
+- **Zero-Dependency Leaves First**: Extract client-safe shared constants/types and core primitives before parallel domain edits to prevent circular imports and repeated hotspot churn.
+- **Pre-Migration Code Guards Before DDL**: Deploy code that stops writing malformed values or duplicate tuples before applying `CHECK` / `UNIQUE` / `NOT NULL` constraints, run read-only pre-flight checks, and bundle index/constraint changes into one migration.
+- **Update Pinned Tests in Lockstep**: Identify tests pinning legacy imports, routes, or signatures before moving or deleting symbols and update them in the same atomic step.
+- **Atomic Cross-Cutting Sweeps**: Execute broad terminology renames and generational hydration (`hydrationEpoch`) changes as isolated passes after domain fixes settle.
+
+---
+
 ## Diagnostic Routing Matrix
 
 | Problem Area | Symptoms & Topics | Authoritative Reference |
