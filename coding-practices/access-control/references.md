@@ -13,8 +13,10 @@
 
 ## ReBAC
 
+ReBAC resolves access by traversing `(subject, relation, object)` tuples across hierarchies (e.g., `user:sam -> member -> group:finance -> viewer -> folder:q4 -> parent -> doc:budget`). Use only when cascading relationship graphs drive most of your domain (~1% of apps).
+
 - **ReBAC (Wikipedia)** — relationship-based access control: https://en.wikipedia.org/wiki/Relationship-based_access_control
-- **Google Zanzibar paper** (*Zanzibar: Google's Consistent, Global Authorization System*): https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/
+- **Google Zanzibar paper** (*Zanzibar: Google's Consistent, Global Authorization System*, 2019): https://research.google/pubs/zanzibar-googles-consistent-global-authorization-system/
 - **OpenFGA** — open-source Zanzibar-inspired engine: https://openfga.dev/
 
 ## Libraries (when not to hand-roll)
@@ -26,10 +28,12 @@
 | [OpenFGA](https://openfga.dev/) / [SpiceDB](https://spicedb.com/) | ReBAC (Zanzibar)                                             | Relationship graphs, sharing at scale |
 | [CASL](https://casl.js.org/)                                      | JS attribute/role rules                                      | Frontend+backend TS apps              |
 
-## Video Source
+## Video Sources
 
+- Web Dev Simplified, *How To Design The Perfect Auth System In The Age of AI*: https://www.youtube.com/watch?v=FbXPaIcpvww — declarative `PermissionBuilder`, field-level filtering, `toDrizzleWhere` DB integration, storage trade-offs, and AI-assisted development workflow.
 - Web Dev Simplified, *How To Handle Permissions Like A Senior Dev*: https://youtu.be/5GG-VUvruzE — evolution from naive checks → RBAC → multi-tenant/resource-level → ABAC.
+- *RBAC vs ABAC, Explained in Plain English*: https://www.youtube.com/watch?v=P8oPolvcwmo — verbal selection test, hybrid 3-layer pattern, unanimous policy evaluation, privilege creep prevention, and access review governance.
 
 ## Compliance Pointers
 
-RBAC controls map to: NIST SP 800-53 AC-3(7), PCI DSS Requirement 7, HIPAA access controls, CIS Control 6.
+RBAC controls map to: NIST SP 800-53 AC-3(7), PCI DSS Requirement 7 (including 6-month access reviews), HIPAA access controls, CIS Control 6.

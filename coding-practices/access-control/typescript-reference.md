@@ -1,6 +1,6 @@
 # TypeScript Reference Implementations
 
-Two canonical implementations, from simple to full. Porting notes for other languages at the bottom.
+Three canonical implementations, from simple to full. Porting notes for other languages at the bottom.
 
 ## 1. Flat RBAC (`auth-rbac.ts`)
 
@@ -110,7 +110,130 @@ Design notes:
 - Optional `data`: without it you answer "can they ever do X?" (UI gating); with it, "can they do X to this record?" Predicates deny when data is missing.
 - Personal resources (like `playlists.isPersonal`) retain isolation even for admins to avoid returning multi-user records in single-entity queries.
 
-## 3. UI Component Consumption Pattern
+## 3. Declarative `PermissionBuilder` + Drizzle Query Compiler
+
+Use this when you need **in-memory checks, field-level sanitization, and automatic SQL `WHERE` compilation** from one rule store:
+
+```ts
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm"
+import type { PgTableWithColumns } from "drizzle-orm/pg-core"
+import { DocumentTable, ProjectTable } from "@/drizzle/schema"
+
+type PermissionRule<D extends Record<string, unknown>, F extends string = string> = {
+  action: string
+  condition: Partial<D> | null // null = unrestricted
+  fields: readonly F[] | null  // null = all fields allowed
+}
+
+type ResourceMap = {
+  project:  { data: typeof ProjectTable.$inferSelect;  action: "read" | "create" | "update" | "delete" }
+  document: { data: typeof DocumentTable.$inferSelect; action: "read" | "create" | "update" | "delete" }
+}
+
+const TABLES: Record<keyof ResourceMap, PgTableWithColumns<any>> = {
+  project: ProjectTable,
+  document: DocumentTable,
+}
+
+function matchesCondition(
+  condition: Record<string, unknown> | null,
+  data?: Record<string, unknown>
+): boolean {
+  if (condition == null || data == null) return true
+  return Object.entries(condition).every(([key, value]) => data[key] === value)
+}
+
+export class PermissionBuilder {
+  private rules: { [K in keyof ResourceMap]: PermissionRule<ResourceMap[K]["data"]>[] } = {
+    project: [],
+    document: [],
+  }
+
+  allow<Res extends keyof ResourceMap>(
+    resource: Res,
+    action: ResourceMap[Res]["action"],
+    condition: Partial<ResourceMap[Res]["data"]> | null = null,
+    fields: readonly (keyof ResourceMap[Res]["data"] & string)[] | null = null
+  ) {
+    this.rules[resource].push({ action, condition, fields })
+    return this
+  }
+
+  build() {
+    const rules = this.rules
+
+    return {
+      can<Res extends keyof ResourceMap>(
+        resource: Res,
+        action: ResourceMap[Res]["action"],
+        data?: ResourceMap[Res]["data"],
+        field?: keyof ResourceMap[Res]["data"] & string
+      ): boolean {
+        return rules[resource].some(rule => {
+          if (rule.action !== action) return false
+          if (!matchesCondition(rule.condition, data)) return false
+          return rule.fields == null || field == null || rule.fields.includes(field)
+        })
+      },
+
+      pickPermittedFields<Res extends keyof ResourceMap>(
+        resource: Res,
+        action: ResourceMap[Res]["action"],
+        newData: Partial<ResourceMap[Res]["data"]>,
+        existingData?: ResourceMap[Res]["data"]
+      ): Partial<ResourceMap[Res]["data"]> {
+        const matching = rules[resource].filter(
+          rule => rule.action === action && matchesCondition(rule.condition, existingData)
+        )
+        if (matching.length === 0) return {}
+        if (matching.some(rule => rule.fields == null)) return newData
+
+        const allowed = new Set(matching.flatMap(rule => rule.fields ?? []))
+        const sanitized: Record<string, unknown> = {}
+        for (const key of allowed) {
+          if (key in newData) sanitized[key] = newData[key as keyof typeof newData]
+        }
+        return sanitized as Partial<ResourceMap[Res]["data"]>
+      },
+
+      toDrizzleWhere<Res extends keyof ResourceMap>(
+        resource: Res,
+        action: ResourceMap[Res]["action"]
+      ): SQL | undefined {
+        const conditions = rules[resource]
+          .filter(rule => rule.action === action)
+          .map(rule => rule.condition)
+
+        if (conditions.some(cond => cond == null)) return undefined
+        if (conditions.length === 0) return sql`false` // deny by default
+
+        const table = TABLES[resource]
+        return or(
+          ...conditions.map(cond =>
+            and(
+              ...Object.entries(cond!).map(([key, value]) =>
+                value === null ? isNull(table[key]) : eq(table[key], value)
+              )
+            )
+          )
+        )
+      },
+    }
+  }
+}
+```
+
+Service-layer usage:
+
+```ts
+export async function getProjectDocumentsService(projectId: string) {
+  const permissions = await getUserPermissions() // memoized per request
+  if (!permissions.can("document", "read")) return []
+  return getProjectDocuments(projectId, permissions.toDrizzleWhere("document", "read"))
+}
+```
+
+## 4. UI Component Consumption Pattern
 
 In React / Next.js components, avoid raw `user.id === data.authorId` checks. Check capabilities instead:
 
@@ -119,19 +242,17 @@ export function CommentItem({ comment }: { comment: Comment }) {
   const { user } = useUser()
 
   const canUpdate = hasPermission(user, "comments", "update", comment)
-  const canDelete = hasPermission(user, "todos", "delete", comment)
 
   return (
     <div>
       <p>{comment.text}</p>
       {canUpdate && <button onClick={handleEdit}>Edit</button>}
-      {canDelete && <button onClick={handleDelete}>Delete</button>}
     </div>
   )
 }
 ```
 
-## 4. Config-Driven Roles & Bundler Pitfalls
+## 5. Config-Driven Roles & Bundler Pitfalls
 
 When managing administrative roles via environment variables (e.g. `ADMIN_USER_IDS`):
 
@@ -153,9 +274,12 @@ When managing administrative roles via environment variables (e.g. `ADMIN_USER_I
 
 ## Porting to Other Languages
 
-The pattern is language-agnostic: a nested map role→resource→action of booleans-or-predicates, plus one evaluator.
+Both patterns are language-agnostic:
+- **Policy function map**: nested map `role → resource → action` of booleans-or-predicates plus one evaluator.
+- **Declarative `PermissionBuilder`**: list of `{ action, condition, fields }` rules compiled to your ORM's `WHERE` builder (see the ORM table in [abac.md](abac.md#declarative-predicate-compiler-db-query-integration)).
 
-- **Python**: `dict[str, dict[str, dict[str, bool | Callable[[User, Any], bool]]]]`; evaluator mirrors the TS function. Use `TypedDict`/`Literal` for compile-time-ish checking via mypy.
-- **Java**: `Map<Role, Map<String, Map<Action, BiPredicate<User, T>>>>`, or sealed interface `Rule` with `record StaticGrant(boolean)` / predicate records.
-- **Go**: `map[Role]map[string]map[string]func(u User, d any) bool` — no generics needed for the evaluator.
-- **Any language**: keep the two query modes (with/without data) and deny-by-default; those are the invariants that matter.
+- **Python**: `dict[str, dict[str, dict[str, bool | Callable[[User, Any], bool]]]]`; use `Enum` + `TypedDict`/`dataclass` for mypy safety.
+- **Java / C#**: `Map<Role, Map<Resource, Map<Action, BiPredicate<User, T>>>>` or typed per-resource policies / sealed `Rule` types.
+- **Go**: generic `type Rule[T any] func(User, T) bool` inside typed per-role structs, or `map[Role]map[string]map[string]func(User, any) bool`.
+- **Rust**: exhaustive `match (role, action)` on enums so new roles or actions fail at compile time.
+- **Any language**: keep deny-by-default (`sql\`false\`` / `1 = 0` for empty compiled conditions), validate raw SQL column names against an allowlist, and distinguish coarse (`data == null`) checks from record-specific checks.

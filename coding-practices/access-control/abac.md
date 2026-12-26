@@ -11,7 +11,9 @@ Attribute-Based Access Control: access decided by evaluating **attributes of Sub
 | **Resource**    | `authorId`, `status`, `completed`, `invitedUsers` |
 | **Environment** | org scope, IP, time of day, device                |
 
-## Core Pattern: Rule Matrix with Predicates
+## Core Pattern: Two Approaches
+
+### Pattern A: Policy Function Map (Simple In-Memory ABAC)
 
 Nest rules as role → resource → action. Each entry is either a static boolean or a predicate `(user, data) => boolean`:
 
@@ -40,6 +42,58 @@ Key properties:
 - **Boolean vs predicate duality**: `true` for coarse grants; predicates for ownership/status/blocking.
 - **Deny by default**: missing entry → denied. Declare only what each role grants (partial maps).
 - **Two query modes**: call without `data` to answer "can this user ever do X?" (hide UI); with `data` for "can they do X to *this* record?" Predicates must return `false` when data is absent.
+- **Trade-off**: simple and expressive, but opaque predicate functions **cannot be compiled into SQL `WHERE` clauses**.
+
+### Pattern B: Declarative `PermissionBuilder` (Recommended for DB-Backed Apps)
+
+Store rules as **plain data** instead of opaque closures. Each rule holds:
+- `resource` (e.g., `"document"`, `"project"`)
+- `action` (e.g., `"read"`, `"create"`, `"update"`, `"delete"`)
+- `condition` (optional key-value attribute match map; `null`/`undefined` means unrestricted)
+- `fields` (optional allowlist of permitted columns/fields; `null`/`undefined` means all fields)
+
+One rule store then drives **three capabilities** from a single source of truth:
+1. In-memory checks: `can(resource, action, data?, field?)`
+2. Field-level payload sanitization: `pickPermittedFields(resource, action, newData, existingData?)`
+3. Automatic DB query filtering: `toQueryFilter(resource, action)` (e.g., `toDrizzleWhere`)
+
+See the full typed implementation in [typescript-reference.md](typescript-reference.md#3-declarative-permissionbuilder--drizzle-query-compiler).
+
+> **Safety note on `data == null`:** Passing `data == null` lets UI components ask "can this user perform this action on *any* record?" In backend mutations on a specific record, **always pass the loaded entity as `data`** (or reject missing records) so condition predicates are never bypassed.
+
+#### Field-Level (Column-Level) Filtering
+
+Attach `fields` directly to `.allow(...)` rules instead of scattering column checks across controllers and forms. For example, authors can update `["title", "content"]` on their own unlocked drafts, while admins omit `fields` for unrestricted access. `pickPermittedFields()` returns:
+- `{}` when no rules match (deny by default)
+- `newData` when any matching rule has no field restriction (`fields == null`)
+- Only keys in the union of matching rules' `fields` otherwise
+
+#### Declarative Predicate Compiler (DB Query Integration)
+
+Convert plain-data conditions directly into ORM/SQL `WHERE` clauses:
+- Any rule with `condition == null` → unrestricted (`undefined` / `TRUE`)
+- **Empty rule list → explicit always-false predicate** (`sql\`false\`` / `1 = 0`) so a forgotten `can()` guard never runs an unfiltered query
+- Multiple rules combine with **`OR`**; keys inside one rule combine with **`AND`**; `null` values emit **`IS NULL`**
+- **Raw SQL safety**: validate condition keys against an explicit column allowlist per table and bind values as parameters (`$1`, `?`).
+
+| Language / ORM | `AND` / `OR` | Equality / Null | Empty-Rule Fallback |
+|---|---|---|---|
+| **TS (Drizzle)** | `and(...)`, `or(...)` | `eq(col, val)`, `isNull(col)` | `sql\`false\`` |
+| **Python (SQLAlchemy)** | `and_(...)`, `or_(...)` | `col == val`, `col.is_(None)` | `false()` |
+| **Python (Django ORM)** | `Q(...) & Q(...)`, `Q(...) \| Q(...)` | `Q(**{k: v})`, `Q(**{f"{k}__isnull": True})` | `Q(pk__in=[])` |
+| **Java (JPA / Hibernate)** | `cb.and(...)`, `cb.or(...)` | `cb.equal(root.get(k), v)`, `cb.isNull(...)` | `cb.disjunction()` |
+| **Java (jOOQ)** | `DSL.and(...)`, `DSL.or(...)` | `field.eq(val)`, `field.isNull()` | `DSL.falseCondition()` |
+| **Go (Squirrel)** | `sq.And{...}`, `sq.Or{...}` | `sq.Eq{col: val}` (`nil` → `IS NULL`) | `sq.Expr("1 = 0")` |
+| **C# (EF Core)** | `Expression.AndAlso`, `Expression.OrElse` | `Expression.Equal` | `x => false` |
+| **Rust (SeaORM)** | `Condition::all()`, `Condition::any()` | `col.eq(val)`, `col.is_null()` | `Expr::value(false)` |
+
+#### Service Layer Enforcement
+
+Route every API handler, server action, GraphQL resolver, and background job through shared service functions that:
+1. Authenticate the user (memoize `getUserPermissions()` per request).
+2. Guard with `can(...)` (return empty list or throw authorization error on failure).
+3. Pass `toQueryFilter(...)` into all read/list queries.
+4. Pass incoming write payloads through `pickPermittedFields(...)` before persisting.
 
 ## Adding Environment/Context
 
@@ -64,11 +118,29 @@ Practitioner framing: the rule table acts as Strategy/Policy objects; predicates
 
 This model is allow-only. If you need explicit deny rules or deny-overrides, you've outgrown hand-rolling — use Casbin or XACML (see [references.md](references.md)).
 
-## Hybrid RBAC+ABAC
+## Hybrid RBAC+ABAC & Decision Strategies
 
-You don't choose one. Roles stay the coarse layer; predicates refine them per-resource. NIST explicitly recommends "adding attributes to role-based access control" (Kuhn, Coyne & Weil, 2010). The matrix above is exactly this hybrid.
+You don't choose one. Roles stay the coarse layer; predicates refine them per-resource. NIST explicitly recommends "adding attributes to role-based access control" (Kuhn, Coyne & Weil, 2010). AWS and Azure follow this pattern using role assignments paired with tag/attribute conditions.
 
 Note: ownership checks via attributes are sometimes mislabeled ReBAC. True Relationship-Based Access Control (Zanzibar/OpenFGA style) requires relationship *traversal* ("viewer of parent folder can view children") — see [references.md](references.md).
+
+### Union vs Unanimous Evaluation
+
+- **Multi-role union** (within one role matrix): granted if *any* assigned role allows the action — higher-privilege roles override restrictions on lower-privilege roles (e.g., `["user", "moderator"]`).
+- **Unanimous (AND) strategy** (combining RBAC + ABAC policies): *every* attached policy must return `PERMIT`; if even one disagrees, return `DENY`. This prevents **privilege creep**:
+
+| Scenario | Role | HR Dept | Hour | RBAC Only | RBAC + ABAC (Unanimous) |
+|---|---|---|---|---|---|
+| Jane (day) | `payroll_clerk` | Finance | 10:00 | PERMIT | **PERMIT** |
+| Jane (night) | `payroll_clerk` | Finance | 22:00 | PERMIT | **DENY** (outside 09:00–17:00) |
+| Alex (moved) | `payroll_clerk` | Marketing | 10:00 | PERMIT (privilege creep) | **DENY** (department mismatch) |
+
+### Authoritative Fact Stores (Attribute Integrity)
+
+An ABAC policy is only as trustworthy as its attributes:
+- Assign a clear **system of record** per attribute (HR for department, IdP for groups, MDM for managed devices).
+- **Never read policy attributes from user-editable profile fields** (e.g., self-service department or job title).
+- Lock down write access so only admins or authoritative automated syncs can modify policy-driving attributes.
 
 ## UI Enforcement: Capability Checks vs Ownership Flags
 
