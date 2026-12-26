@@ -233,3 +233,23 @@ Enforce a strict two-step rollout:
 1. Deploy pre-migration application write guards (deduplication, canonical formatting, validation) and run read-only pre-flight queries confirming zero violating rows.
 2. Bundle data canonicalization, index drops/additions, and constraints into a single atomic migration.
 
+---
+
+## 16. Inline Binary/Blob Persistence & Asymmetric Storage Paths
+
+### Architectural Flaw
+Large binary or base64-encoded payloads (e.g., generated documents, tool-returned files, media) are emitted over realtime event streams and stored inline inside relational text or JSON/JSONB columns, forcing clients to heuristically scan payloads and synthesize `data:` URIs. This frequently coexists with a parallel flow in the same system that already stores the exact same data class in object storage (e.g., S3, GCS) with a lightweight relational pointer row.
+
+### Failure & Performance Impact
+- Base64 encoding inflates binary payloads by ~33%, bloating database rows, slowing thread/list hydration, and risking realtime event or SSE payload-size limits.
+- Read/render layers duplicate payload scanning, byte-size estimation, and `data:` URI reconstruction on every read.
+- Inline outputs cannot be passed downstream as presigned URLs for subsequent operations and bypass centralized object-store size limits, cascade deletes, orphan sweepers, and response-header sanitization (`Content-Disposition: attachment`, active MIME neutralization).
+- Parallel flows accumulate duplicate payload extractors and fallback retrieval resolvers.
+
+### Remediation
+Standardize on a single **Object-Storage Reference Pattern** across all flows handling the same data class:
+1. Intercept binary/base64 payloads server-side; decode, validate size bounds, upload to object storage, and insert a relational attachment/reference row linked to the owning entity.
+2. Replace raw inline payloads in persisted metadata and stream events with lightweight metadata pointers (`id`, `name`, `size`, `mimeType`).
+3. Consolidate duplicated extractor and fallback-retrieval helpers shared by the parallel flows, and keep a single signed-URL generator enforcing download disposition and MIME safety.
+4. Preserve a bounded compatibility path (or run a one-time backfill migration) only for historical records containing inline blobs.
+
