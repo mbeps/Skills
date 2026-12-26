@@ -84,6 +84,7 @@ Audit interconnections where subsystems interface with different operational gua
 - **Client-Bundle Server-SDK Pull-Through:** Placing shared constants/defaults inside ORM schema or server-only modules, pulling server SDKs into browser bundles or creating circular imports.
 - **Epoch-Less Async Hydration:** Committing async store/cache responses without a monotonic generation/epoch check, allowing stale in-flight fetches to repopulate cleared state after logout or account switch.
 - **Unguarded Schema Tightening:** Applying `CHECK`/`UNIQUE`/`NOT NULL` migrations before deploying write guards that stop emitting malformed values or duplicate tuples.
+- **Inline Blob Persistence & Asymmetric Storage:** Storing base64/binary payloads inline in relational JSON/JSONB columns or realtime streams—especially when a parallel flow already uses object-storage references—inflating rows, bypassing presigned-URL security/cleanup, and duplicating extractors.
 
 ### Phase 5: Synthesis & Diagnostic Reporting
 Deliver the audit using the [Architecture Diagnostic Report Template](references/architecture-report-template.md):
