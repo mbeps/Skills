@@ -95,6 +95,7 @@ File to edit: UserService.ts
      - `shrink:` Same logic, fewer lines or cleaner idioms.
    - Target net negative lines (`net: -N lines`) or confirm `Lean already. Ship.`
    - Execute the **Mandatory Self-Check Gates** before concluding.
+   - End your final response with an **Unrequested / Implicit Changes** list covering any change not explicitly stated in the prompt, plan, or spec (with a brief reason for each decision), or state `None` if all changes were explicitly requested.
 
 ---
 
@@ -271,6 +272,16 @@ Before marking any task as complete, you MUST pass this 5-point verification:
 
 > 🔴 **Rule:** If ANY of the 5 checks fails, fix the issue immediately before completing.
 
+## Unrequested / Implicit Changes (Required in Final Response)
+At the end of your response, list every change you made that was **not** explicitly specified in the prompt, plan, or spec, along with the reason for each decision (e.g. bug prevention, blast radius fix, security hygiene, edge-case handling):
+
+```markdown
+### Unrequested Changes
+- **`path/to/file` — <what changed>:** <why the decision was made>
+```
+
+If every change was explicitly requested, write: `### Unrequested Changes: None.`
+
 ## Full Quality Verification Checklist
 - [ ] Code is simple, clear, and easy to understand, maintain, and modify.
 - [ ] Pre-Edit Blast Radius evaluated: callers, imports, and dependent modules updated together.
@@ -299,3 +310,4 @@ Before marking any task as complete, you MUST pass this 5-point verification:
 - [ ] Error messages and codes are informative and machine-readable.
 - [ ] Follows industry standards and repository style conventions.
 - [ ] Linters, type checks, and automated test suites pass cleanly without regressions.
+- [ ] Final response ends with an `Unrequested Changes` list (with reasons) or `None`.
