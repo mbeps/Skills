@@ -9,6 +9,7 @@
 - **Local Mock SSE Servers (Node.js 22+):** Listen on `res.on("close")` gated by `if (!res.writableEnded)` instead of `req.on("close")`; `IncomingMessage` emits `close` as soon as the POST body finishes reading, which silently ends SSE streams with zero chunks.
 - **Inline Error Alerts & Ref Correlation:** Watch for rendered `[role="alert"]` banners on both client-side route transitions and full reloads; when a banner displays a correlation ID (e.g. `Ref: <id>`), match it directly against server logs even when HTTP status is `200`. Never attribute a generic error message to an offline external service before checking the server log for that ref (fail-closed decryption or validation errors surface identically).
 - **Unexpected Failures:** Flag any `404` (broken links, missing assets, bad breadcrumb prefetches), `5xx` responses, or `401` responses from authenticated background fetches fired during sign-out transitions to login pages. Distinguish app-origin failures from object-storage/presigned-URL errors (e.g. `500` or `net::ERR_BLOCKED_BY_ORB` on an S3 port).
+- **Double Submit:** Capture traffic before double-clicking a create or save button. Count requests for the same action and fixture, not every POST on the route. Verify persisted records separately; request count and record count answer different questions.
 - **Ignored Noise:** Standard cancelled RSC/navigation prefetches and in-flight Server Action `POST`s aborted by rapid tab/route switches or sign-out redirects (`net::ERR_ABORTED` or transient breadcrumb resolution errors) are normal unless they break navigation, block logout, or leave stale state.
 - **Pre-Check Auth State:** Before testing unauthenticated redirect guards (e.g. protected route → login), confirm the browser is actually signed out (log out first if a session persists).
 
@@ -30,5 +31,6 @@
 
 ## 4. Basic Accessibility & Keyboard Flow
 - **Keyboard Navigation:** Tab through primary controls; confirm visible focus rings. For custom `role="radiogroup"` or tablist controls, confirm roving `tabindex="0"` on the active item and wrapping `ArrowLeft`/`ArrowRight` navigation that moves both selection and focus.
+- **Modal Focus:** After the dialog or drawer settles, inspect focus before clicking inside it. Verify Tab and Shift+Tab stay inside, Escape closes the topmost overlay first, and focus returns to the opener after dismissal.
 - **Activation:** Press `Enter`/`Space` on buttons, switches, and custom interactive elements.
 - **Labels:** Verify inputs, switches, and icon-only buttons (including `<`/`>` pager or branch controls) have accessible names.
